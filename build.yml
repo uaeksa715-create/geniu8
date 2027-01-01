@@ -1,0 +1,42 @@
+name: Build APK
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.9' }
+      - run: unzip -o app.zip
+      # Maven Central answered 429 (rate limit), so try Google's mirror of it first
+      - name: Use Maven Central mirror
+        run: |
+          cat > settings.gradle <<'GRADLE'
+          pluginManagement {
+              repositories {
+                  google()
+                  maven { url 'https://maven-central.storage-download.googleapis.com/maven2/' }
+                  gradlePluginPortal()
+                  mavenCentral()
+              }
+          }
+          dependencyResolutionManagement {
+              repositories {
+                  google()
+                  maven { url 'https://maven-central.storage-download.googleapis.com/maven2/' }
+                  mavenCentral()
+              }
+          }
+          include ':app'
+          GRADLE
+      - name: Build (3 attempts)
+        run: |
+          for attempt in 1 2 3; do
+            gradle assembleDebug && exit 0
+            [ "$attempt" -lt 3 ] && sleep 60
+          done
+          exit 1
+      - uses: actions/upload-artifact@v4
+        with: { name: riskyx-apk, path: app/build/outputs/apk/debug/app-debug.apk }
